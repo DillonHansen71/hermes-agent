@@ -32,6 +32,9 @@ GitHub Copilot (`copilot`, `copilot-acp`) is a labs plugin, not core: `hermes pl
 Multiple credentials per provider pool and rotate automatically (`hermes auth`).
 Fallback chain when the primary fails: `hermes fallback add|remove|list`.
 
+See [Reasoning effort](configuration.md#reasoning-effort) for how messaging
+gateway chats choose an effort for the selected model.
+
 ### User-defined model aliases
 
 Work with `/model <name>` in CLI and every gateway platform. Resolved by

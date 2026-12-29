@@ -24,6 +24,32 @@ Full reference: https://hermesagent.com/docs/user-guide/configuration
 
 `hermes config check` reports sections missing from an older config.
 
+### Reasoning effort
+
+For messaging gateway chats, Hermes uses the first applicable setting in
+this order.
+
+1. The chat's session override from `/reasoning <level>`.
+2. A valid `agent.reasoning_overrides` entry for the chat's active model.
+3. The profile default in `agent.reasoning_effort`.
+
+```yaml
+agent:
+  reasoning_effort: low
+  reasoning_overrides:
+    gpt-5.6: high
+```
+
+Key overrides by model ID. When a chat selects a model with `/model`, Hermes
+resolves any alias before looking up the effort.
+
+`/reasoning reset` clears the chat's session override. When
+`/reasoning <level> --global` successfully saves a new profile default, it
+also clears the current messaging chat's override. A matching model entry
+still takes precedence. `/reasoning show` and `/reasoning hide` control only
+the display of reasoning. Local sessions can pin their effort or follow
+profile settings through their own session policy.
+
 ### Toolsets
 
 Enable/disable via `hermes tools` (interactive) or `hermes tools enable/disable NAME`.
