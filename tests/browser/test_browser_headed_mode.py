@@ -128,6 +128,30 @@ class TestHeadedLaunch:
         assert len(captured) == 1
         assert not any(arg.startswith("--headless") for arg in captured[0])
 
+    @pytest.mark.parametrize(
+        ("owned", "ephemeral", "headless", "shared", "expected"),
+        [
+            (True, True, True, False, True),
+            (True, True, False, False, False),
+            (False, False, True, True, False),
+            (True, False, True, True, False),
+        ],
+    )
+    def test_session_marks_only_owned_ephemeral_headless_chromium(self, monkeypatch, owned, ephemeral,
+                                                                   headless, shared, expected):
+        from bots.desktop import placement
+
+        monkeypatch.setattr(bs.desktop_runtime, "tool_placement", lambda: placement.GATEWAY)
+        monkeypatch.setattr(bs, "ensure_screen_for_headed_chromium", lambda: None)
+        monkeypatch.setattr(bs, "_launch_target", lambda key: (key, {}, shared))
+        browser = SimpleNamespace(cdp_url="ws://127.0.0.1:9/devtools/browser/x", pid=1, owned=owned,
+                                  ephemeral=ephemeral, headless=headless)
+        monkeypatch.setattr(launcher, "launch_chromium", lambda key, **kwargs: (browser, None))
+
+        session = bs._create_chromium_session("task1")
+
+        assert session["features"]["headless_ephemeral"] is expected
+
 
     def test_auto_started_screen_is_up_before_the_profile_is_chosen(self, monkeypatch):
         """browser.headed + bot_desktop.auto_start on a headless host: the first local launch brings the screen

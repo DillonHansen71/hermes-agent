@@ -85,6 +85,9 @@ class LaunchedBrowser:
     # from the host, or the reverse): ``pid`` is that namespace's number, names nobody here and is never
     # signalled; liveness is its DevTools endpoint.
     foreign: bool = False
+    # The resolved launch mode is known only for a browser this process launched. Attached browsers remain
+    # unknown even when their command line happens to include --headless.
+    headless: Optional[bool] = None
 
 
 _browsers: dict[str, LaunchedBrowser] = {}
@@ -482,10 +485,10 @@ def _start_time(pid: int) -> Optional[int]:
 
 
 def _make_browser(key: str, port: int, path: str, *, pid, start_time, user_data_dir: str, owned: bool,
-                  ephemeral: bool, home_key: str) -> LaunchedBrowser:
+                  ephemeral: bool, home_key: str, headless: Optional[bool] = None) -> LaunchedBrowser:
     return LaunchedBrowser(key=key, pid=pid, start_time=start_time, cdp_url=f"ws://127.0.0.1:{port}{path}",
                            http_url=f"http://127.0.0.1:{port}", user_data_dir=user_data_dir, owned=owned,
-                           ephemeral=ephemeral, home_key=home_key)
+                           ephemeral=ephemeral, home_key=home_key, headless=headless)
 
 
 def _prepare_dir(user_data_dir: str, ephemeral: bool) -> None:
@@ -698,7 +701,8 @@ def _launch_owned(key: str, executable: str, udd: str, *, ephemeral: bool, packa
         _prepare_dir(udd, ephemeral)
     except OSError as exc:
         return None, f"Could not create the browser profile directory {udd}: {exc}"
-    argv = build_chromium_argv(executable, udd, packaged=packaged, headed=_resolve_headed(headed, env),
+    headed = _resolve_headed(headed, env)
+    argv = build_chromium_argv(executable, udd, packaged=packaged, headed=headed,
                                sandbox_bypass=sandbox_bypass, extra_args=extra_args)
     try:
         proc = _spawn(argv, env, udd)
@@ -706,7 +710,7 @@ def _launch_owned(key: str, executable: str, udd: str, *, ephemeral: bool, packa
         return None, f"Failed to launch Chromium ({executable}): {exc}"
     start_time = _start_time(proc.pid)
     starting = _make_browser(key, 0, "", pid=proc.pid, start_time=start_time, user_data_dir=udd, owned=True,
-                             ephemeral=ephemeral, home_key=home_key)
+                             ephemeral=ephemeral, home_key=home_key, headless=not headed)
     # Recorded before the readiness wait (a first launch may take 120 s): if this process dies in it, the
     # record is what lets the next reaper stop this Chromium. Tracked as launching so this process's own
     # reaper leaves it alone meanwhile.
@@ -722,7 +726,7 @@ def _launch_owned(key: str, executable: str, udd: str, *, ephemeral: bool, packa
         _abandon_launch(proc, starting)
         return None, err
     browser = _make_browser(key, found[0], found[1], pid=proc.pid, start_time=start_time, user_data_dir=udd,
-                            owned=True, ephemeral=ephemeral, home_key=home_key)
+                            owned=True, ephemeral=ephemeral, home_key=home_key, headless=not headed)
     _write_record(browser)  # now with its DevTools browser id: how another environment tells this launch apart
     with _lock:
         _launching.pop(proc.pid, None)

@@ -236,7 +236,11 @@ def _create_chromium_session(cache_key: str, *, fresh: bool = False) -> dict[str
     browser, err = launch_chromium(launcher_key, **kwargs)
     if browser is None:
         raise RuntimeError(err or "the local browser could not be started")
-    info = _session_record("h", browser.cdp_url, {"local": True})
+    features = {"local": True,
+                "headless_ephemeral": (getattr(browser, "owned", False)
+                                       and getattr(browser, "ephemeral", False)
+                                       and getattr(browser, "headless", None) is True)}
+    info = _session_record("h", browser.cdp_url, features)
     info.update(launcher_key=launcher_key, shared_profile=shared)
     logger.info("Created local browser session %s for %s (Chromium pid %s)", info["session_name"], cache_key, browser.pid)
     return info

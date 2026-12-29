@@ -42,7 +42,7 @@ from browser.session import REAL_PROFILE_SUFFIX, keeps_sign_ins, register_real_p
 from browser.session_lifecycle import record_session_created_targets
 from browser.session_real_profile import superseded_copy_endpoints
 from terminal_backends.local import served_profile_child_env
-from tools.browser_use_shot import ACTIVATE_NEVER, CREATED_TARGETS_ENV, harness_command
+from tools.browser_use_shot import ACTIVATE_ALWAYS, ACTIVATE_NEVER, CREATED_TARGETS_ENV, harness_command
 from utils import is_truthy_value
 from approval.gate import check_execute_code_guard
 from browser.exec_workspace import UnshowableWorkspaceFile, WorkspaceSnapshot
@@ -72,7 +72,7 @@ _LOCAL_FALLBACK_SENTINEL = "_HERMES_BU_LOCAL_FALLBACK"
 # The session key the real-profile route registered its browser under. Popped before launch.
 _REAL_PROFILE_KEY_SENTINEL = "_HERMES_BU_REAL_PROFILE_KEY"
 # Where new/hidden tabs may be brought to the front: a browser_use_shot.ACTIVATE_* mode. Popped before launch.
-_CLOUD_BROWSER_SENTINEL = "_HERMES_BU_CLOUD_BROWSER"
+_BROWSER_ACTIVATION_MODE_SENTINEL = "_HERMES_BU_BROWSER_ACTIVATION_MODE"
 
 # Prepended to the model's code for named sessions on SHARED browsers (a /browser connect CDP override): the
 # harness daemon attaches to the first existing page at startup, so two fresh named daemons can land on the
@@ -404,6 +404,8 @@ def _mark_local_browser(env: dict, session: dict, key: str) -> None:
     own-tab preamble: nothing to share a tab with)."""
     features = session.get("features") or {}
     env[_BOT_DESKTOP_BROWSER_SENTINEL] = "lightpanda" if features.get("lightpanda") else "local"
+    if features.get("headless_ephemeral"):
+        env[_BROWSER_ACTIVATION_MODE_SENTINEL] = ACTIVATE_ALWAYS
     if not session.get("shared_profile") and not features.get("real_profile"):
         env[_PRIVATE_BROWSER_SENTINEL] = "1"
     _export_real_profile_note(env, key)
@@ -480,7 +482,7 @@ def _resolve_backend_cdp(env: dict, task_id: Optional[str], session_name: str = 
         # Only intent: the harness attaches to a local Chrome already listening instead of autospawning, so
         # the live daemon's own report decides.
         from tools.browser_use_shot import ACTIVATE_IF_CLOUD
-        env[_CLOUD_BROWSER_SENTINEL] = ACTIVATE_IF_CLOUD
+        env[_BROWSER_ACTIVATION_MODE_SENTINEL] = ACTIVATE_IF_CLOUD
         return None
 
     provider_name = type(provider).__name__
@@ -508,7 +510,7 @@ def _resolve_backend_cdp(env: dict, task_id: Optional[str], session_name: str = 
         return err
     if err is None:
         from tools.browser_use_shot import ACTIVATE_ALWAYS
-        env[_CLOUD_BROWSER_SENTINEL] = ACTIVATE_ALWAYS  # the provider's own session: the harness connects only there
+        env[_BROWSER_ACTIVATION_MODE_SENTINEL] = ACTIVATE_ALWAYS  # the provider's own session: the harness connects only there
     # A provider browser keyed bu-named-<name> is exclusive to this session — the
     # own-tab preamble would just leak a blank tab into it.
     if err is None and session_name:
@@ -1150,8 +1152,9 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
     if session and not private_browser:
         code = _OWN_TAB_PREAMBLE + code
     # Every backend: capture_screenshot() falls back to jpeg instead of hanging on a png a hidden tab never
-    # renders; only on a cloud browser does it (and new_tab) bring the tab to the front (tools/browser_use_shot.py).
-    cmd = harness_command(cmd, activate=env.pop(_CLOUD_BROWSER_SENTINEL, None) or ACTIVATE_NEVER,
+    # renders. When Hermes owns the browser and no person is watching it, new_tab and screenshot
+    # can also bring the tab to the front (tools/browser_use_shot.py).
+    cmd = harness_command(cmd, activate=env.pop(_BROWSER_ACTIVATION_MODE_SENTINEL, None) or ACTIVATE_NEVER,
                           pins=pins)
     session_cache_key = (env.pop(_REAL_PROFILE_KEY_SENTINEL, None)
                          or _backend_cache_key(task_id, session, sidecar=local_sidecar))

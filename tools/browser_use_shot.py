@@ -61,9 +61,9 @@ def _write_shot(data: bytes, path: str, fmt: str) -> None:
 
 def make_capture_screenshot(cdp: Callable[..., Any], current_tab: Callable[[], dict],
                             activate_hidden: Callable[[], bool] = lambda: False) -> Callable[..., str]:
-    """``activate_hidden()`` is true only on a browser no human watches (cloud): on the user's own or
-    connected Chrome, activating the agent's tab would switch the tab they are looking at. Every backend
-    keeps the bounded png attempt and the jpeg fallback."""
+    """``activate_hidden()`` is true only on a cloud browser or a temporary headless browser Hermes
+    launched. On the user's own or connected Chrome, activation would switch the tab they are
+    looking at. Every backend keeps the bounded PNG attempt and the JPEG fallback."""
     def capture_screenshot(path=None, full=False, max_dim=None):
         """Save a PNG of the current viewport. Set max_dim=1800 on a 2x display to keep the file under
         the 2000px-per-side limit some image-aware LLMs enforce."""
@@ -97,7 +97,7 @@ def make_capture_screenshot(cdp: Callable[..., Any], current_tab: Callable[[], d
 def make_new_tab(new_tab: Callable[..., Any], cdp: Callable[..., Any],
                  activate: Callable[[], bool] = lambda: True) -> Callable[..., Any]:
     def new_tab_in_front(url="about:blank"):
-        """Open (or reuse a blank) tab, navigate to url, and bring it to the front on a cloud browser."""
+        """Open (or reuse a blank) tab, navigate to url, and activate it when the browser permits."""
         tid = new_tab(url)
         if tid and activate():
             try:
@@ -116,8 +116,8 @@ def _is_harness_helper(fn: Any) -> bool:
 
 
 # Which browser the tabs may be activated on, decided by browser_exec from the route it resolved.
-ACTIVATE_NEVER = "never"        # local, connected or real-profile Chrome: a human may be looking at it
-ACTIVATE_ALWAYS = "always"      # a cloud provider's session whose CDP endpoint Hermes itself resolved
+ACTIVATE_NEVER = "never"        # headed, connected or real-profile Chrome: a human may be looking at it
+ACTIVATE_ALWAYS = "always"      # a cloud or temporary headless browser Hermes owns
 ACTIVATE_IF_CLOUD = "if-cloud"  # BU_AUTOSPAWN: the harness picks the browser (a listening local Chrome wins)
 
 
@@ -239,10 +239,10 @@ def make_cdp(cdp: Callable[..., Any], log_path: str) -> Callable[..., Any]:
 
 def install(helpers: Any, activate: str = ACTIVATE_NEVER) -> None:
     """Rebind the helpers on the ``browser_harness.helpers`` module before ``browser_harness.run`` star-imports
-    them, so the agent's code, the harness's step tracer and recorder all see these. Activation is for
-    browsers no human is watching (cloud): there a background tab only costs throttling and blank
-    screenshots, so new tabs and hidden tabs being captured are brought to the front; on a user's own
-    Chrome the harness deliberately leaves the visible tab alone. ``activate`` is an ``ACTIVATE_*`` mode."""
+    them, so the agent's code, the harness's step tracer and recorder all see these. Activation is limited to
+    cloud sessions and temporary headless browsers Hermes owns, where a background tab costs throttling and can
+    produce blank screenshots. On a user's own, connected, or real-profile Chrome, the harness leaves the visible
+    tab alone. ``activate`` is an ``ACTIVATE_*`` mode."""
     log_path = os.environ.get(CREATED_TARGETS_ENV, "")
     if log_path and callable(getattr(helpers, "cdp", None)):
         helpers.cdp = make_cdp(helpers.cdp, log_path)
