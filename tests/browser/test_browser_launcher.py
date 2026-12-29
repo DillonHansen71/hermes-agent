@@ -525,6 +525,30 @@ def test_packaged_only_flags_never_reach_an_explicit_binary(monkeypatch):
         assert "--lang=de" in argv and argv[-1] == "about:blank"
 
 
+@pytest.mark.parametrize(
+    ("packaged", "headed", "extra_args", "configured", "expected"),
+    [
+        (True, False, (), [], ["--window-size=1440,900"]),
+        (True, True, (), [], []),
+        (False, False, (), [], []),
+        (True, False, (), ["--window-size=1280,720"], ["--window-size=1280,720"]),
+        (True, False, ("--window-size=1200,800",), [], ["--window-size=1200,800"]),
+        (True, False, (), ["--window-size", "1024,768"], ["--window-size", "1024,768"]),
+    ],
+)
+def test_headless_default_viewport_respects_explicit_sizes(monkeypatch, packaged, headed, extra_args, configured, expected):
+    monkeypatch.setattr("browser.session_cloud.chromium_args", lambda: configured)
+    argv = launcher.build_chromium_argv("/c", "/p", packaged=packaged, headed=headed,
+                                        sandbox_bypass=False, extra_args=extra_args)
+
+    size_positions = [i for i, arg in enumerate(argv) if arg == "--window-size" or arg.startswith("--window-size=")]
+    if expected:
+        [position] = size_positions
+        assert argv[position:position + len(expected)] == expected
+    else:
+        assert not size_positions
+
+
 @pytest.mark.platforms("posix")
 @pytest.mark.live_system_guard_bypass  # the fake browser's reparented helper is ours to stop
 @pytest.mark.parametrize("interruption", [KeyboardInterrupt, RuntimeError])

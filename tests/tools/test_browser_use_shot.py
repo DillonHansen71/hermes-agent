@@ -112,16 +112,19 @@ def run_exec(monkeypatch, tmp_path):
     log = tmp_path / "cdp.jsonl"
 
     def run(activate_works: bool, cloud: bool = False, code: str = "print(capture_screenshot({shot!r}))",
-            autospawn_daemon_kind: str = ""):
+            autospawn_daemon_kind: str = "", headless_ephemeral: bool = False):
         monkeypatch.setattr(bs_cloud, "get_cloud_provider", (lambda: object()) if cloud else (lambda: None))
         if autospawn_daemon_kind:  # direct-API Browser Use config: the harness picks its own browser
             monkeypatch.setattr(bs_cloud, "get_cloud_provider", lambda: SimpleNamespace(name="browser-use"))
             monkeypatch.setattr(bu_cli, "_use_gateway", lambda cfg: False)
             monkeypatch.setattr(bu_cli, "_browser_use_api_key_set", lambda: True)
         monkeypatch.setenv("FAKE_DAEMON_KIND", autospawn_daemon_kind)
+        features = {} if cloud else {"local": True}
+        if headless_ephemeral:
+            features["headless_ephemeral"] = True
         monkeypatch.setattr(bs, "get_session_info",
                             lambda key: {"cdp_url": f"ws://127.0.0.1:47000/devtools/browser/{key}",
-                                         "features": {} if cloud else {"local": True}})
+                                         "features": features})
         monkeypatch.setenv("FAKE_CDP_LOG", str(log))
         monkeypatch.setenv("FAKE_ACTIVATE_WORKS", "1" if activate_works else "0")
         shot = tmp_path / "shot.png"
@@ -175,6 +178,14 @@ def test_new_tab_is_brought_to_front_only_on_a_cloud_browser(run_exec, cloud):
     activations = [c for c in calls if c["method"] == "Target.activateTarget"]
     # nobody watches a cloud browser; on the user's own Chrome the visible tab stays put
     assert activations == ([{"method": "Target.activateTarget", "timeout": 5.0, "targetId": "T2"}] if cloud else [])
+
+
+def test_new_tab_is_brought_to_front_on_an_owned_headless_local_browser(run_exec):
+    result, _, calls = run_exec(True, headless_ephemeral=True, code="print('TAB', new_tab())")
+
+    assert result.get("success") is True, result.get("stderr") or result
+    activations = [c for c in calls if c["method"] == "Target.activateTarget"]
+    assert activations == [{"method": "Target.activateTarget", "timeout": 5.0, "targetId": "T2"}]
 
 
 def test_new_tab_tracks_creation_but_not_reuse_of_a_users_blank_tab(run_exec):
