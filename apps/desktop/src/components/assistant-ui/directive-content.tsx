@@ -83,11 +83,15 @@ function useSessionFilePath(path: string): string {
   return `${cwd.replace(/[\\/]+$/, '')}/${path.replace(/^\.\//, '')}`
 }
 
+function attachmentFileName(path: string): string {
+  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
+}
+
 /**
  * Renders text containing Hermes directives (`@file:...`, `@image:...`) as
  * inline chips. Embedded MEDIA images render below as a thumbnail row.
  */
-export function DirectiveContent({ text }: { text: string }) {
+export function DirectiveContent({ text, showAttachmentFileNames = false }: { text: string; showAttachmentFileNames?: boolean }) {
   const { cleanedText, images } = useMemo(() => safeEmbeddedImages(text ?? ''), [text])
   const segments = useMemo(() => safeDirectiveSegments(cleanedText), [cleanedText])
 
@@ -102,6 +106,11 @@ export function DirectiveContent({ text }: { text: string }) {
     [segments]
   )
 
+  const displayLabel = (segment: MentionSegment) =>
+    showAttachmentFileNames && (segment.type === 'file' || segment.type === 'folder')
+      ? attachmentFileName(segment.id)
+      : segment.label
+
   return (
     <span className="whitespace-pre-line" data-slot="aui_directive-text">
       {segments.map((segment, index) =>
@@ -112,9 +121,9 @@ export function DirectiveContent({ text }: { text: string }) {
         ) : segment.type === 'skill' ? (
           <SlashChip key={`m-${index}-${segment.id}`} kind="skill" label={segment.label} value={segment.id} />
         ) : segment.type === 'file' ? (
-          <FileRefChip id={segment.id} key={`m-${index}-${segment.id}`} label={segment.label} />
+          <FileRefChip id={segment.id} key={`m-${index}-${segment.id}`} label={displayLabel(segment)} />
         ) : (
-          <DirectiveChip id={segment.id} key={`m-${index}-${segment.id}`} label={segment.label} type={segment.type} />
+          <DirectiveChip id={segment.id} key={`m-${index}-${segment.id}`} label={displayLabel(segment)} type={segment.type} />
         )
       )}
       {(mediaSegments.length > 0 || images.length > 0) && (
