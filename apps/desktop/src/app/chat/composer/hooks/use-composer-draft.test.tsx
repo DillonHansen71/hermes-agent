@@ -74,6 +74,7 @@ describe('useComposerDraft — attachment scope stays coherent with the committe
   afterEach(() => {
     cleanup()
     mainComposerScope.clear()
+    announceGoneSessionDraft(undefined)
     clearSessionDraft('session-A')
     clearSessionDraft('session-B')
 
@@ -252,19 +253,20 @@ describe('useComposerDraft — attachment scope stays coherent with the committe
 
   it('carries the unsent draft of a GONE session into the fresh chat once, with an undoable notice (#111868)', () => {
     stashSessionDraft('session-gone', 'typed into a session that no longer exists', [])
+    const freshKey = $freshDraftKey.get()
 
     const { rerender } = render(
       <ProbeHarness activeQueueSessionKey="session-gone" onLayoutSnapshot={() => undefined} sessionId="session-gone" />
     )
 
     // The resume's gone verdict announces the dead key, then drops the window
-    // to a fresh draft (route → /new, scope → the pre-session bucket).
+    // to a fresh draft (route → /new, scope → this lifecycle's fresh key).
     announceGoneSessionDraft('session-gone')
     act(() => {
-      rerender(<ProbeHarness activeQueueSessionKey={null} onLayoutSnapshot={() => undefined} sessionId="" />)
+      rerender(<ProbeHarness activeQueueSessionKey={freshKey} onLayoutSnapshot={() => undefined} sessionId="" />)
     })
 
-    expect(takeSessionDraft(null).text).toBe('typed into a session that no longer exists')
+    expect(takeSessionDraft(freshKey).text).toBe('typed into a session that no longer exists')
     expect(takeSessionDraft('session-gone').text).toBe('')
     expect($restoredDraftNotice.get()).toEqual({
       fromKey: 'session-gone',
@@ -286,6 +288,28 @@ describe('useComposerDraft — attachment scope stays coherent with the committe
     expect($restoredDraftNotice.get()).toBeNull()
     expect(takeSessionDraft(null).text).toBe('typed into a session that no longer exists')
     clearSessionDraft(null)
+  })
+
+  it('carries a GONE session draft when the fresh composer remounts with a per-chat key (#179235)', () => {
+    stashSessionDraft('session-gone', 'typed before the deleted chat was reopened', [])
+    const freshKey = $freshDraftKey.get()
+    const outgoing = render(
+      <ProbeHarness activeQueueSessionKey="session-gone" onLayoutSnapshot={() => undefined} sessionId="session-gone" />
+    )
+
+    announceGoneSessionDraft('session-gone')
+    outgoing.unmount()
+    mockComposerApi.setText.mockClear()
+
+    render(<ProbeHarness activeQueueSessionKey={freshKey} onLayoutSnapshot={() => undefined} sessionId="" />)
+
+    expect(takeSessionDraft(freshKey).text).toBe('typed before the deleted chat was reopened')
+    expect(takeSessionDraft('session-gone').text).toBe('')
+    expect($restoredDraftNotice.get()).toEqual({
+      fromKey: 'session-gone',
+      text: 'typed before the deleted chat was reopened'
+    })
+    expect(mockComposerApi.setText).toHaveBeenCalledWith('typed before the deleted chat was reopened')
   })
 
   it('leaves the pre-session draft in its bucket when the user opens another session from a fresh chat', () => {

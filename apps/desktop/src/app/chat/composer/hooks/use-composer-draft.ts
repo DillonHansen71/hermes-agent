@@ -809,7 +809,13 @@ export function useComposerDraft({
         migrateQueuedPrompts(freshKey, activeQueueSessionKey)
         adoptedHandoffKeyRef.current = activeQueueSessionKey
       }
-    } else if (!activeQueueSessionKey) {
+    }
+
+    // The pre-#128476 fresh chat scope was null. Fresh chats now carry their
+    // own `__new__:<uuid>` scope, so both forms must consume a gone-session
+    // handoff. Keep this outside the new-session branch so a composer that
+    // remounts directly into a fresh scope can adopt it too.
+    if (!activeQueueSessionKey || isFreshDraftScope(activeQueueSessionKey)) {
       // The reverse handoff: a session the user was typing into turned out
       // to be gone and the window dropped to a fresh draft (#111868). The
       // outgoing composer's cleanup has already stashed the live text under
