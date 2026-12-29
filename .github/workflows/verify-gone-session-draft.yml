@@ -1,0 +1,72 @@
+name: Desktop gone-session draft verification
+
+on:
+  push:
+    branches: [verification/desktop-gone-draft-179235]
+
+permissions:
+  contents: read
+
+jobs:
+  draft-recovery:
+    name: Gone-session draft on ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - code: main
+            restored: 'false'
+          - code: fix
+            restored: 'true'
+    env:
+      VERIFY_RESTORED: ${{ matrix.restored }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+
+      - name: Restore the upstream composer for the baseline
+        if: matrix.code == 'main'
+        run: git restore --source=HEAD^^ -- apps/desktop/src/app/chat/composer/hooks/use-composer-draft.ts
+
+      - name: Prepare the locked toolchain
+        id: pm
+        uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+          extras: '[]'
+          test-environment: 'true'
+          cache: 'false'
+          cache-python: 'false'
+          cache-node: 'false'
+
+      - name: Capture a real Desktop session recovery
+        env:
+          VERIFY_PYTHON: ${{ steps.pm.outputs.python-path }}
+        run: |
+          mkdir -p verification
+          "$VERIFY_PYTHON" -m scripts.desktop_rig up --leg "desktop=$PWD" --machine VPS=HEAD \
+            --machine-python "$VERIFY_PYTHON" | tee verification/rig.json
+          rig_id="$(jq -r .run verification/rig.json)"
+          evidence_dir="$(jq -r .dir verification/rig.json)"
+          cleanup() {
+            if [[ -d "$evidence_dir/shots" ]]; then
+              cp -r "$evidence_dir/shots" verification/
+            fi
+            "$VERIFY_PYTHON" -m scripts.desktop_rig down --run "$rig_id"
+          }
+          trap cleanup EXIT
+          "$VERIFY_PYTHON" -m scripts.desktop_rig shoot scripts/desktop_rig/scenarios/gone_session_draft_verify.py \
+            --run "$rig_id" --expect "desktop.draft_restored=$VERIFY_RESTORED" | tee verification/result.json
+
+      - name: Keep the Desktop screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gone-session-draft-${{ matrix.code }}
+          path: verification/
+          retention-days: 7
+          if-no-files-found: warn
