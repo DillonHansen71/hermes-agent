@@ -1,0 +1,69 @@
+name: Desktop attachment label verification
+
+on:
+  push:
+    branches: [verification/desktop-file-label-179082]
+
+permissions:
+  contents: read
+
+jobs:
+  sent-file-label:
+    name: Sent file attachment on ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [main, fix]
+    env:
+      HERMES_ATTACHMENT_TEST_CODE: ${{ matrix.code }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          fetch-depth: 4
+      - name: Restore the upstream renderer for the baseline
+        if: matrix.code == 'main'
+        run: |
+          git restore --source=1b8559415cba86e7af63a2428cb7c6728dc85760 -- \
+            apps/desktop/src/components/assistant-ui/directive-content.tsx \
+            apps/desktop/src/components/assistant-ui/thread/user-message.tsx
+      - name: Prepare the locked toolchain
+        uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+          extras: '[]'
+          test-environment: 'true'
+          cache: 'false'
+          cache-python: 'false'
+          cache-node: 'false'
+      - name: Install Desktop workspace dependencies
+        run: pnpm install --frozen-lockfile --filter '{./apps/desktop}...'
+      - name: Run the sent attachment renderer tests
+        id: renderer-tests
+        continue-on-error: ${{ matrix.code == 'main' }}
+        working-directory: apps/desktop
+        run: pnpm run test src/components/assistant-ui/thread/user-message-attachments.test.tsx
+      - name: Require the baseline regression to fail
+        if: matrix.code == 'main' && steps.renderer-tests.outcome != 'failure'
+        run: exit 1
+      - name: Build the Webapp renderer
+        working-directory: apps/desktop
+        run: pnpm run build:webapp
+      - name: Install the Playwright Chromium build and its dependencies
+        working-directory: apps/desktop
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Upload a PDF and capture its sent attachment label
+        working-directory: apps/desktop
+        run: pnpm exec playwright test -c e2e/core/playwright.config.ts webapp-attachment-label.probe.spec.ts
+      - name: Keep the rendered attachment screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sent-file-${{ matrix.code }}
+          path: apps/desktop/test-results/core/**/sent-file.png
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Run repository lint checks on the proposed patch
+        if: ${{ matrix.code == 'fix' && !cancelled() }}
+        run: python scripts/check --commit HEAD^
