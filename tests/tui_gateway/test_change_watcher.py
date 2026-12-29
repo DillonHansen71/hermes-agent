@@ -28,7 +28,6 @@ def watcher_home(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "_change_sigs", {})
     monkeypatch.setattr(server, "_change_checked_at", {})
     monkeypatch.setattr(server, "_change_broadcast_at", {})
-    monkeypatch.setattr(server, "_bot_relay_outbox_seen", {})
     monkeypatch.setattr(server, "_pairing_roots_cache", None, raising=False)
     monkeypatch.setattr(server, "_sessions_db_sig_cache", {})
     server._reset_change_notice_state()
@@ -536,8 +535,7 @@ def test_named_profile_envelope_signals_and_is_delivered_after_an_empty_drain(wa
 
 
 def test_drained_outbox_does_not_rebroadcast_pending(watcher_home):
-    """Signature is monotone: a drain empties outbox/ (rename → claimed/), and
-    that emptying must NOT look like a change — only new envelopes fire."""
+    """A drain empties outbox/ (rename → claimed/), which must stay silent."""
     home, events = watcher_home
     outbox = home / "bot_relay" / "outbox"
     outbox.mkdir(parents=True)
@@ -553,17 +551,16 @@ def test_drained_outbox_does_not_rebroadcast_pending(watcher_home):
 
 
 def test_new_envelope_after_drain_fires_pending_again(watcher_home):
-    """The other half of the monotone contract: the watermark must not eat
-    GENUINELY new envelopes. write → drain → write-newer fires twice."""
+    """The watcher must not miss a new envelope just because its mtime is old.
+    A drain stays silent, then a fresh filename signals even with a stale mtime."""
     home, events = watcher_home
     outbox = home / "bot_relay" / "outbox"
     outbox.mkdir(parents=True)
+    server._broadcast_watched_changes(now=0.0)
+
     first = outbox / ("c" * 32 + ".json")
     first.write_text("{}")
-    server._broadcast_watched_changes(now=0.0)
-    first.write_text("{}")  # make the first sighting a change, not a seed
-    bump_ns = first.stat().st_mtime_ns + 1_000_000
-    os.utime(first, ns=(bump_ns, bump_ns))  # strictly newer, FS-independent
+    old_mtime_ns = first.stat().st_mtime_ns
     server._broadcast_watched_changes(now=10.0)
 
     first.unlink()  # the Desktop drained it
@@ -571,8 +568,7 @@ def test_new_envelope_after_drain_fires_pending_again(watcher_home):
 
     second = outbox / ("d" * 32 + ".json")
     second.write_text("{}")
-    newer_ns = bump_ns + 1_000_000  # strictly beyond the watermark
-    os.utime(second, ns=(newer_ns, newer_ns))
+    os.utime(second, ns=(old_mtime_ns, old_mtime_ns))
     server._broadcast_watched_changes(now=30.0)
 
     assert [e for e in events if e[0] == "bot_relay.outbox.pending"] == [
