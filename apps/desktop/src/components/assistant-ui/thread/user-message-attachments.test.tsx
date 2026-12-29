@@ -83,3 +83,33 @@ describe('sent user image attachment alignment (HADESK-842)', () => {
     expect(attachments.querySelector('[data-slot="aui_embedded-images"]')).not.toBeNull()
   })
 })
+
+it('shows the sent attachment filename while keeping its profile path available on the chip', async () => {
+  const path = '/Users/analyst/custom-home/profiles/research/attachments/turn-42/research-summary.pdf'
+  const base = userMessage('with-file', 'Please review this document.')
+  assert(base.role === 'user')
+  const withFile: ThreadMessage = {
+    ...base,
+    metadata: {
+      ...base.metadata,
+      custom: {
+        ...base.metadata.custom,
+        attachmentRefs: [`@file:${path}`]
+      }
+    }
+  }
+
+  const { container } = render(<Harness messages={[withFile, assistantMessage()]} />)
+  const chip = await waitFor(() => {
+    const found = container.querySelector<HTMLElement>(
+      '[data-slot="aui_user-message-attachments"] [data-slot="aui_directive-chip"]'
+    )
+    expect(found).not.toBeNull()
+
+    return found!
+  })
+
+  expect(chip.textContent?.trim()).toBe('research-summary.pdf')
+  expect(chip.getAttribute('title')).toBe(path)
+  expect(chip.getAttribute('data-directive-id')).toBe(path)
+})
