@@ -1,0 +1,54 @@
+name: Desktop response retention verification
+
+on:
+  push:
+    branches: [verification/desktop-cache-retention-179185]
+
+permissions:
+  contents: read
+
+jobs:
+  prompt-cache:
+    name: Loopback Responses retention on ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [main, fix]
+    env:
+      VERIFY_CODE: ${{ matrix.code }}
+      VERIFY_BASE: ac24ffed1e1a0b40c4177181b958ca8df0e8dfe7
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Prepare the locked toolchain
+        id: pm
+        uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+          extras: '[]'
+          test-environment: 'true'
+          cache: 'false'
+          cache-python: 'false'
+          cache-node: 'false'
+      - name: Render the loopback Responses cache status
+        shell: bash
+        env:
+          VERIFY_PYTHON: ${{ steps.pm.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          mkdir -p verification
+          "$VERIFY_PYTHON" -u scripts/desktop_rig/scenarios/cache_retention_verify.py verify | tee verification/rig.log
+          test -s verification/result.json
+          test -s verification/desktop-cache-status.png
+      - name: Keep the Desktop screenshots and result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: responses-cache-${{ matrix.code }}
+          path: verification/
+          retention-days: 7
+          if-no-files-found: warn
