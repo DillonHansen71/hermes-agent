@@ -1,0 +1,44 @@
+name: Windows PM long-path verification
+
+on:
+  push:
+    branches: [verification/windows-pm-179121]
+
+permissions:
+  contents: read
+
+jobs:
+  long-path-import:
+    name: PM runtime import on ${{ matrix.code }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [main, fix]
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          fetch-depth: 4
+      - name: Use upstream PM runtime code for the baseline
+        if: matrix.code == 'main'
+        shell: bash
+        run: git restore --source=1b8559415cba86e7af63a2428cb7c6728dc85760 -- pm/runtime.py pm/runtime_stage.py
+      - name: Set up locked Python and test dependencies
+        uses: ./.github/actions/setup-pm
+        with:
+          extras: '[]'
+          test-environment: 'true'
+          cache: 'false'
+          cache-python: 'false'
+          cache-node: 'false'
+      - name: Disable Windows long paths for the reproduction
+        shell: pwsh
+        run: |
+          reg add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' /v LongPathsEnabled /t REG_DWORD /d 0 /f
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run the live PM long-path tests
+        shell: bash
+        run: |
+          bash scripts/run_tests.sh tests/pm/test_long_paths_windows_live.py \
+            -- -m 'platforms and integration' -v
